@@ -39,6 +39,9 @@ const (
 	// when user is starting authentication with the external server. This code
 	// is used to mitigate replay attacks.
 	NonceCookieName = "kiali-token-nonce"
+	// PKCEVerifierCookieName is the cookie name used to store the PKCE verifier
+	// when user is starting authentication with the external server. This is used in PKCE flows to enhance security.
+	PKCEVerifierCookieName = "kiali-pkce-verifier"
 	// NumberOfChunksCookieName is the name of the cookie that holds the number of chunks of a session.
 	// This may or may not be set depending on the size of the session data.
 	NumberOfChunksCookieName = "kiali-token-chunks"

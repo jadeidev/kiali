@@ -18,6 +18,7 @@ import (
 	"github.com/go-jose/go-jose/v4"
 	"github.com/go-jose/go-jose/v4/jwt"
 	"github.com/gorilla/mux"
+	"golang.org/x/oauth2"
 	"golang.org/x/sync/singleflight"
 	"k8s.io/client-go/tools/clientcmd/api"
 
@@ -384,6 +385,25 @@ func (c OpenIdAuthController) redirectToAuthServerHandler(w http.ResponseWriter,
 	// This way, if an attacker manages to steal the id_token returned by the IdP, he still
 	// needs to craft the cookie (which is hopefully very, very hard to do).
 	nonceHash := sha256.Sum224([]byte(nonceCode))
+	// Generate PKCE parameters if enabled
+	var pkceParams string
+	if !c.conf.IsPKCEDisabled() {
+		verifier := oauth2.GenerateVerifier()
+		pkceVerifierCookie := http.Cookie{
+			Expires:  expirationTime,
+			HttpOnly: true,
+			Name:     pkceVerifierCookieName(c.conf.KubernetesConfig.ClusterName),
+			Path:     c.conf.Server.WebRoot,
+			SameSite: http.SameSiteLaxMode,
+			Secure:   secureFlag,
+			Value:    verifier,
+		}
+		http.SetCookie(w, &pkceVerifierCookie)
+
+		challenge := oauth2.S256ChallengeFromVerifier(verifier)
+		pkceParams = fmt.Sprintf("&code_challenge=%s&code_challenge_method=S256",
+			url.QueryEscape(challenge))
+	}
 
 	// OpenID spec recommends the use of "state" parameter. Although it's just a recommendation,
 	// some identity providers have chosen to require the "state" parameter, effectively blocking
@@ -401,7 +421,7 @@ func (c OpenIdAuthController) redirectToAuthServerHandler(w http.ResponseWriter,
 
 	// Send redirection to browser
 	responseType := "code" // Request for the "authorization code" flow
-	redirectUri := fmt.Sprintf("%s?client_id=%s&response_type=%s&redirect_uri=%s&scope=%s&nonce=%s&state=%s",
+	redirectUri := fmt.Sprintf("%s?client_id=%s&response_type=%s&redirect_uri=%s&scope=%s&nonce=%s&state=%s%s",
 		authorizationEndpoint,
 		url.QueryEscape(c.conf.Auth.OpenId.ClientId),
 		responseType,
@@ -409,6 +429,7 @@ func (c OpenIdAuthController) redirectToAuthServerHandler(w http.ResponseWriter,
 		url.QueryEscape(scopes),
 		url.QueryEscape(fmt.Sprintf("%x", nonceHash)),
 		url.QueryEscape(fmt.Sprintf("%x-%s", csrfHash, nowTime.UTC().Format("060102150405"))),
+		pkceParams,
 	)
 
 	if len(c.conf.Auth.OpenId.AdditionalRequestParams) > 0 {
@@ -436,6 +457,9 @@ type openidFlowHelper struct {
 
 	// Code is the authorization code provided during the callback of the authorization code flow.
 	Code string
+
+	// CodeVerifier is the PKCE code verifier used during the authorization code flow.
+	CodeVerifier string
 
 	// ExpiresOn is the expiration time of the id_token.
 	ExpiresOn time.Time
@@ -501,6 +525,19 @@ func (p *openidFlowHelper) callbackCleanup(r *http.Request, w http.ResponseWrite
 		Value:    "",
 	}
 	http.SetCookie(w, &deleteNonceCookie)
+	// Delete PKCE verifier cookie if enabled
+	if !p.conf.Auth.OpenId.DisablePKCE {
+		deleteVerifierCookie := http.Cookie{
+			Expires:  time.Unix(0, 0),
+			HttpOnly: true,
+			Name:     pkceVerifierCookieName(p.conf.KubernetesConfig.ClusterName),
+			Path:     p.conf.Server.WebRoot,
+			SameSite: http.SameSiteStrictMode,
+			Secure:   secureFlag,
+			Value:    "",
+		}
+		http.SetCookie(w, &deleteVerifierCookie)
+	}
 
 	return p
 }
@@ -524,6 +561,12 @@ func (p *openidFlowHelper) extractOpenIdCallbackParams(r *http.Request) *openidF
 		hash := sha256.Sum224([]byte(nonceCookie.Value))
 		p.NonceHash = make([]byte, sha256.Size224)
 		copy(p.NonceHash, hash[:])
+	}
+	// Get PKCE verifier if enabled
+	if !p.conf.IsPKCEDisabled() {
+		if verifierCookie, verifierErr := r.Cookie(pkceVerifierCookieName(p.conf.KubernetesConfig.ClusterName)); verifierErr == nil {
+			p.CodeVerifier = verifierCookie.Value
+		}
 	}
 
 	// Parse/fetch received form data
@@ -806,6 +849,11 @@ func (p *openidFlowHelper) requestOpenIdToken(redirect_uri string) *openidFlowHe
 	requestParams.Set("code", p.Code)
 	requestParams.Set("grant_type", "authorization_code")
 	requestParams.Set("redirect_uri", redirect_uri)
+	// Include PKCE verifier if enabled
+	if !p.conf.IsPKCEDisabled() && len(p.CodeVerifier) > 0 {
+		requestParams.Set("code_verifier", p.CodeVerifier)
+	}
+
 	if len(cfg.ClientSecret) == 0 {
 		requestParams.Set("client_id", cfg.ClientId)
 	}

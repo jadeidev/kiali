@@ -488,6 +488,7 @@ type OpenIdConfig struct {
 	ClientId                string            `yaml:"client_id,omitempty"`
 	ClientSecret            string            `yaml:"client_secret,omitempty"`
 	DisableRBAC             bool              `yaml:"disable_rbac,omitempty"`
+	DisablePKCE             bool              `yaml:"disable_pkce,omitempty"`
 	HTTPProxy               string            `yaml:"http_proxy,omitempty"`
 	HTTPSProxy              string            `yaml:"https_proxy,omitempty"`
 	InsecureSkipVerifyTLS   bool              `yaml:"insecure_skip_verify_tls,omitempty"`
@@ -759,6 +760,7 @@ func NewConfig() (c *Config) {
 				ClientId:                "",
 				ClientSecret:            "",
 				DisableRBAC:             false,
+				DisablePKCE:             true,
 				InsecureSkipVerifyTLS:   false,
 				IssuerUri:               "",
 				Scopes:                  []string{"openid", "profile", "email"},
@@ -1080,6 +1082,11 @@ func (conf *Config) IsServerHTTPS() bool {
 func (conf *Config) IsRBACDisabled() bool {
 	return conf.Auth.Strategy == AuthStrategyAnonymous ||
 		(conf.Auth.Strategy == AuthStrategyOpenId && conf.Auth.OpenId.DisableRBAC)
+}
+
+func (conf *Config) IsPKCEDisabled() bool {
+	return conf.Auth.Strategy == AuthStrategyAnonymous ||
+		(conf.Auth.Strategy == AuthStrategyOpenId && conf.Auth.OpenId.DisablePKCE)
 }
 
 // Get the global Config

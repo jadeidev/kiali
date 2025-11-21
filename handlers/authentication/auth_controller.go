@@ -112,3 +112,7 @@ func (e *AuthenticationFailureError) Error() string {
 func nonceCookieName(cluster string) string {
 	return NonceCookieName + "-" + cluster
 }
+
+func pkceVerifierCookieName(cluster string) string {
+	return PKCEVerifierCookieName + "-" + cluster
+}
