@@ -336,7 +336,7 @@ func (p *cookieSessionPersistor[T]) ReadAllSessions(r *http.Request, w http.Resp
 	var sessions []*SessionData[T]
 	for _, cookie := range r.Cookies() {
 		// Don't read nonce cookies. These are not managed by this persistor.
-		if (strings.HasPrefix(cookie.Name, SessionCookieName) || strings.HasPrefix(cookie.Name, NumberOfChunksCookieName)) && !strings.HasPrefix(cookie.Name, NonceCookieName) {
+		if (strings.HasPrefix(cookie.Name, SessionCookieName) || strings.HasPrefix(cookie.Name, NumberOfChunksCookieName)) && (!strings.HasPrefix(cookie.Name, NonceCookieName) || !strings.HasPrefix(cookie.Name, PKCEVerifierCookieName)) {
 			log.Debugf("Reading session cookie: %s", cookie.Name)
 			sData, err := p.readKialiCookie(cookie.Name, r)
 			if err != nil {
@@ -387,7 +387,9 @@ func (p *cookieSessionPersistor[T]) TerminateSession(r *http.Request, w http.Res
 		// - Number of chunks cookie
 		// - Cookie chunks - mmmmmm
 		// Don't drop nonce cookies because these are not saved inside the persistor. They are handled inside of the auth controllers.
-		if (strings.HasPrefix(cookie.Name, sessionCookieName(SessionCookieName, key)) || cookie.Name == sessionCookieName(NumberOfChunksCookieName, key)) && !strings.Contains(cookie.Name, "nonce") {
+		if (strings.HasPrefix(cookie.Name, sessionCookieName(SessionCookieName, key)) ||
+			cookie.Name == pkceVerifierCookieName(key) ||
+			cookie.Name == sessionCookieName(NumberOfChunksCookieName, key)) && !strings.Contains(cookie.Name, "nonce") {
 			p.dropCookie(r, w, cookie.Name)
 		}
 	}
